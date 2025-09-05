@@ -1,0 +1,60 @@
+-- Schema name (optional)
+CREATE SCHEMA IF NOT EXISTS self_healing;
+
+-- 1️⃣ Main table to store object locators
+CREATE TABLE IF NOT EXISTS self_healing.ui_objects (
+    id SERIAL PRIMARY KEY,
+    app_name VARCHAR(100) NOT NULL,
+    page_name VARCHAR(100) NOT NULL,
+    object_name VARCHAR(100) NOT NULL,
+    locator_strategy VARCHAR(50) NOT NULL,  -- e.g., xpath, css, id, name
+    locator_value TEXT NOT NULL,
+    is_primary BOOLEAN DEFAULT FALSE,        -- primary locator used first
+    confidence FLOAT DEFAULT 1.0,            -- confidence score (1.0 = high, <1 = heuristic/alternate)
+    last_verified TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Ensure uniqueness of object within an app & page
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ui_objects_unique
+ON self_healing.ui_objects (app_name, page_name, object_name, locator_value);
+
+-- 2️⃣ History table - track locator promotions & demotions
+CREATE TABLE IF NOT EXISTS self_healing.ui_object_history (
+    id SERIAL PRIMARY KEY,
+    object_id INT NOT NULL REFERENCES self_healing.ui_objects(id) ON DELETE CASCADE,
+    old_locator_strategy VARCHAR(50),
+    old_locator_value TEXT,
+    new_locator_strategy VARCHAR(50),
+    new_locator_value TEXT,
+    action VARCHAR(50),                      -- PROMOTE / DEMOTE / ADD / DELETE
+    confidence FLOAT,
+    healed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    healed_by VARCHAR(100) DEFAULT 'system'  -- system / reviewer / automation
+);
+
+-- 3️⃣ Session table - track automation runs
+CREATE TABLE IF NOT EXISTS self_healing.ui_sessions (
+    id SERIAL PRIMARY KEY,
+    session_name VARCHAR(100) NOT NULL,      -- e.g., Regression_Run_2025_09_04
+    started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    ended_at TIMESTAMP,
+    total_objects INT DEFAULT 0,
+    healed_objects INT DEFAULT 0,
+    failed_objects INT DEFAULT 0,
+    notes TEXT
+);
+
+-- 4️⃣ Optional: Audit log per run for transparency
+CREATE TABLE IF NOT EXISTS self_healing.ui_audit_log (
+    id SERIAL PRIMARY KEY,
+    session_id INT NOT NULL REFERENCES self_healing.ui_sessions(id) ON DELETE CASCADE,
+    object_id INT REFERENCES self_healing.ui_objects(id),
+    locator_strategy VARCHAR(50),
+    locator_value TEXT,
+    outcome VARCHAR(50),                     -- SUCCESS / HEALED / FAILED
+    confidence FLOAT,
+    message TEXT,
+    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
